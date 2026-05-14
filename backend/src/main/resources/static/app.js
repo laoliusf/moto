@@ -230,6 +230,15 @@ function buildConsumptionTrend(records) {
   return trend.slice(-10);
 }
 
+function getLatestMileageDelta(records) {
+  if (!records || records.length < 2) return 0;
+  const ordered = sortByDateAsc(records);
+  const latest = ordered[ordered.length - 1];
+  const previous = ordered[ordered.length - 2];
+  const delta = safeNumber(latest.mileage) - safeNumber(previous.mileage);
+  return delta > 0 ? delta : 0;
+}
+
 function calculateDashboardStats() {
   const defaultVehicle = ensureDefaultVehicle();
   const fuel = defaultVehicle ? getFuelRecordsByVehicle(defaultVehicle.id) : [];
@@ -248,6 +257,7 @@ function calculateDashboardStats() {
   const avgPrice = totalLiters > 0 ? totalFuelCost / totalLiters : 0;
   const trend = buildConsumptionTrend(fuel);
   const latestConsumption = trend.length ? trend[trend.length - 1].consumption : 0;
+  const latestMileageDelta = getLatestMileageDelta(fuel);
   const averageConsumption = trend.length
     ? trend.reduce((sum, item) => sum + safeNumber(item.consumption), 0) / trend.length
     : 0;
@@ -260,6 +270,7 @@ function calculateDashboardStats() {
     totalMaintenanceCost,
     avgPrice,
     latestConsumption,
+    latestMileageDelta,
     averageConsumption,
     trend
   };
@@ -636,7 +647,7 @@ function renderDashboard() {
         ${renderMetricCard(
           "油耗",
           `${formatNumber(stats.latestConsumption)} / ${formatNumber(stats.averageConsumption)}`,
-          `<div>本次 ${formatNumber(stats.latestConsumption)} L/100km</div><div>平均 ${formatNumber(stats.averageConsumption)} L/100km</div>`,
+          `<div>本次 ${formatNumber(stats.latestConsumption)} L/100km</div><div>最近行驶 ${formatMileage(stats.latestMileageDelta)}</div><div>平均 ${formatNumber(stats.averageConsumption)} L/100km</div>`,
           "tone-mint",
           {
             animate: "pair",
@@ -665,6 +676,7 @@ function renderDashboard() {
           ${latestFuel ? `
             <div class="mini-row"><span>日期</span><strong>${formatDate(latestFuel.date)}</strong></div>
             <div class="mini-row"><span>里程</span><strong>${formatMileage(latestFuel.mileage)}</strong></div>
+            <div class="mini-row"><span>本次行驶</span><strong>${formatMileage(stats.latestMileageDelta)}</strong></div>
             <div class="mini-row"><span>金额</span><strong>${formatCurrency(latestFuel.totalCost)}</strong></div>
           ` : '<div class="empty-text">还没有补给记录。</div>'}
         </article>
