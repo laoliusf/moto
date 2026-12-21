@@ -9,6 +9,8 @@
 
 运行镜像只复制应用 Jar，建表脚本随 Jar 发布。构建时不需要本地数据库。
 
+**旧工作区升级注意：** 旧版本曾跟踪 `backend/moto.db` 和 `moto.db.bak`。首次拉取取消跟踪的提交前，请停止使用该库的应用，并将需要保留的数据库及备份复制到仓库外。拉取后如有需要再恢复本地文件。独立挂载在仓库外的数据库不受 Git 拉取影响。
+
 ## 2. 构建镜像
 
 在 `backend` 目录执行：
@@ -16,6 +18,8 @@
 ```powershell
 docker build -t moto-app:latest .
 ```
+
+自动发布脚本 `scripts/release-moto.ps1` 使用本机 Maven 在 `backend` 下执行 clean package，再用 `Dockerfile.release` 构建。其专用忽略文件只允许目标 Jar 进入构建上下文。不再使用旧的 `D:\Docker\moto-build` 目录，也不要将本地数据库复制到构建目录。
 
 ## 3. 本地运行
 

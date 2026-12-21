@@ -52,4 +52,14 @@ nbdist/
 !*/build/*.xml
 /package.json
 /package-lock.json
-/moto.db
+
+# SQLite databases, backups and journal/WAL sidecars
+*.db
+*.db.*
+*.db-*
+*.sqlite
+*.sqlite.*
+*.sqlite-*
+*.sqlite3
+*.sqlite3.*
+*.sqlite3-*
