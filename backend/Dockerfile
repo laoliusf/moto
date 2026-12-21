@@ -15,9 +15,6 @@ WORKDIR /app
 
 # copy artifact
 COPY --from=build /build/target/moto-app-0.0.1-SNAPSHOT.jar /app/app.jar
-# sqlite file + optional schema for init/debug
-COPY moto.db /app/moto.db
-COPY src/main/resources/schema.sql /app/schema.sql
 
 # align container port with application.yml
 EXPOSE 18080
