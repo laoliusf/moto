@@ -1,4 +1,6 @@
 target
+**/*.db*
+**/*.sqlite*
 **/node_modules
 .idea
 .vscode

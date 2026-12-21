@@ -7,19 +7,7 @@
 1. 使用 Maven 镜像打包 Spring Boot Jar
 2. 使用 JRE 镜像运行应用
 
-当前 Dockerfile 还会把数据库文件复制进镜像：
-
-```dockerfile
-COPY moto.db /app/moto.db
-```
-
-这意味着：
-
-- 如果容器启动时没有挂载外部数据库
-- 应用会直接使用镜像内置的 `moto.db`
-- 测试数据有可能随镜像一起发布到线上
-
-因此正式环境必须使用外部数据库文件挂载。
+运行镜像只复制应用 Jar，建表脚本随 Jar 发布。构建时不需要本地数据库。
 
 ## 2. 构建镜像
 
@@ -33,7 +21,7 @@ docker build -t moto-app:latest .
 
 ### 3.1 推荐方式
 
-把数据库文件从宿主机挂载进容器：
+把数据库文件从宿主机挂载进容器。先确认宿主机路径是文件；首次部署可预先创建空文件，已有数据库不要覆盖。
 
 ```powershell
 docker run -d `
@@ -55,8 +43,8 @@ docker run -d --name moto-app -p 12813:18080 moto-app:latest
 
 风险：
 
-- 会直接使用镜像内数据库
-- 重新发布镜像可能覆盖预期数据来源
+- 未挂载时，应用在容器内新建空库并初始化表结构。
+- 删除容器会丢失其中的数据。
 
 ## 4. 常用命令
 
@@ -94,7 +82,7 @@ docker images
 
 推荐最少做到以下几点：
 
-1. 删除 Dockerfile 里的 `COPY moto.db /app/moto.db`
+1. 构建时使用 backend 目录下的 Dockerfile 和 .dockerignore
 2. 通过 volume 明确挂载数据库文件
 3. 备份宿主机数据库文件
 4. 把镜像与数据分离管理

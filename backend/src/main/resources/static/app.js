@@ -213,8 +213,7 @@ function getScopedMaintenanceRecords(scopeValue) {
   return getMaintenanceRecordsByVehicle(vehicleId);
 }
 
-function buildConsumptionTrend(records) {
-  const ordered = sortByDateAsc(records);
+function buildConsumptionTrend(ordered) {
   const trend = [];
   for (let index = 1; index < ordered.length; index += 1) {
     const previous = ordered[index - 1];
@@ -230,9 +229,8 @@ function buildConsumptionTrend(records) {
   return trend.slice(-10);
 }
 
-function getLatestMileageDelta(records) {
-  if (!records || records.length < 2) return 0;
-  const ordered = sortByDateAsc(records);
+function getLatestMileageDelta(ordered) {
+  if (ordered.length < 2) return 0;
   const latest = ordered[ordered.length - 1];
   const previous = ordered[ordered.length - 2];
   const delta = safeNumber(latest.mileage) - safeNumber(previous.mileage);
@@ -256,11 +254,15 @@ function calculateDashboardStats() {
   const totalLiters = fuel.reduce((sum, item) => sum + safeNumber(item.liters), 0);
   const fuelCount = fuel.length;
   const avgPrice = totalLiters > 0 ? totalFuelCost / totalLiters : 0;
-  const trend = buildConsumptionTrend(fuel);
+  const orderedFuel = sortByDateAsc(fuel);
+  const trend = buildConsumptionTrend(orderedFuel);
   const latestConsumption = trend.length ? trend[trend.length - 1].consumption : 0;
-  const latestMileageDelta = getLatestMileageDelta(fuel);
-  const averageConsumption = trend.length
-    ? trend.reduce((sum, item) => sum + safeNumber(item.consumption), 0) / trend.length
+  const latestMileageDelta = getLatestMileageDelta(orderedFuel);
+  const first = orderedFuel[0];
+  const last = orderedFuel[orderedFuel.length - 1];
+  const distance = first && last ? safeNumber(last.mileage) - safeNumber(first.mileage) : 0;
+  const averageConsumption = distance > 0
+    ? (totalLiters - safeNumber(first.liters)) / distance * 100
     : 0;
 
   const orderedFuel = sortByDateAsc(fuel);
@@ -710,7 +712,7 @@ function renderDashboard() {
         ${renderMetricCard(
           "油耗",
           `${formatNumber(stats.latestConsumption)} / ${formatNumber(stats.averageConsumption)}`,
-          `<div>本次 ${formatNumber(stats.latestConsumption)} L/100km</div><div>最近行驶 ${formatMileage(stats.latestMileageDelta)}</div><div>平均 ${formatNumber(stats.averageConsumption)} L/100km</div>`,
+          `<div>本次 ${formatNumber(stats.latestConsumption)} L/100km</div><div>最近行驶 ${formatMileage(stats.latestMileageDelta)}</div><div>历史平均 ${formatNumber(stats.averageConsumption)} L/100km</div>`,
           "tone-mint",
           {
             animate: "pair",
