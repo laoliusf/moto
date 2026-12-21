@@ -254,6 +254,7 @@ function calculateDashboardStats() {
   const totalFuelCost = fuel.reduce((sum, item) => sum + safeNumber(item.totalCost), 0);
   const totalMaintenanceCost = maintenance.reduce((sum, item) => sum + safeNumber(item.cost), 0);
   const totalLiters = fuel.reduce((sum, item) => sum + safeNumber(item.liters), 0);
+  const fuelCount = fuel.length;
   const avgPrice = totalLiters > 0 ? totalFuelCost / totalLiters : 0;
   const trend = buildConsumptionTrend(fuel);
   const latestConsumption = trend.length ? trend[trend.length - 1].consumption : 0;
@@ -262,17 +263,43 @@ function calculateDashboardStats() {
     ? trend.reduce((sum, item) => sum + safeNumber(item.consumption), 0) / trend.length
     : 0;
 
+  const orderedFuel = sortByDateAsc(fuel);
+  const totalMileageDelta = orderedFuel.length >= 2
+    ? Math.max(0, safeNumber(orderedFuel[orderedFuel.length - 1].mileage) - safeNumber(orderedFuel[0].mileage))
+    : 0;
+  const totalCost = totalFuelCost + totalMaintenanceCost;
+  const costPerKm = totalMileageDelta > 0 ? totalCost / totalMileageDelta : 0;
+
+  const monthlyMap = new Map();
+  const allRecords = [
+    ...fuel.map(item => ({ date: item.date, cost: safeNumber(item.totalCost) })),
+    ...maintenance.map(item => ({ date: item.date, cost: safeNumber(item.cost) }))
+  ];
+  for (const rec of allRecords) {
+    const key = String(rec.date || "").slice(0, 7);
+    if (!key) continue;
+    monthlyMap.set(key, (monthlyMap.get(key) || 0) + rec.cost);
+  }
+  const monthlyTrend = [...monthlyMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-12)
+    .map(([month, cost]) => ({ month, cost }));
+
   return {
     defaultVehicle,
     monthFuelCost,
     monthMaintenanceCost,
     totalFuelCost,
     totalMaintenanceCost,
+    fuelCount,
     avgPrice,
     latestConsumption,
     latestMileageDelta,
     averageConsumption,
-    trend
+    trend,
+    costPerKm,
+    totalMileageDelta,
+    monthlyTrend
   };
 }
 
@@ -545,6 +572,42 @@ function bindDatePickerButtons(root) {
   });
 }
 
+function renderMonthlyTrendPanel(monthlyTrend) {
+  if (!monthlyTrend.length) {
+    return `
+      <section class="chart-panel">
+        <div class="section-heading">
+          <h3>月度支出</h3>
+          <span>最近 12 个月费用走势</span>
+        </div>
+        <div class="empty-box">暂无记录数据。</div>
+      </section>
+    `;
+  }
+
+  const maxValue = Math.max(...monthlyTrend.map(item => item.cost), 1);
+  const bars = monthlyTrend.map(item => {
+    const height = Math.max(22, (item.cost / maxValue) * 120);
+    return `
+      <div class="trend-col">
+        <div class="trend-bar" style="height:${height}px"></div>
+        <strong>${formatCurrency(item.cost)}</strong>
+        <span>${escapeHtml(item.month.slice(5))}</span>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <section class="chart-panel">
+      <div class="section-heading">
+        <h3>月度支出</h3>
+        <span>最近 12 个月费用走势</span>
+      </div>
+      <div class="trend-chart">${bars}</div>
+    </section>
+  `;
+}
+
 function renderTrendPanel(trend) {
   if (!trend.length) {
     return `
@@ -640,7 +703,7 @@ function renderDashboard() {
         ${renderMetricCard(
           "总支出",
           formatCurrency(stats.totalFuelCost + stats.totalMaintenanceCost),
-          `<div>油费 ${formatCurrency(stats.totalFuelCost)}</div><div>保养 ${formatCurrency(stats.totalMaintenanceCost)}</div>`,
+          `<div>油费 ${formatCurrency(stats.totalFuelCost)}</div><div>保养 ${formatCurrency(stats.totalMaintenanceCost)}</div><div>加油 ${stats.fuelCount} 次</div><div>每公里 ${formatCurrency(stats.costPerKm)}</div>`,
           "tone-orange",
           { animate: "currency", target: (stats.totalFuelCost + stats.totalMaintenanceCost).toFixed(2) }
         )}
@@ -666,6 +729,7 @@ function renderDashboard() {
 
       ${renderAlertPanel(alert)}
       ${renderTrendPanel(stats.trend)}
+      ${renderMonthlyTrendPanel(stats.monthlyTrend)}
 
       <section class="dual-list">
         <article class="mini-panel">
@@ -1107,6 +1171,16 @@ function openFuelModal(item = null) {
       ${renderDateField("date", "日期", item?.date || "", true)}
       <label class="field"><span>车辆</span><select name="vehicleId">${vehicleOptions(false)}</select></label>
       <label class="field"><span>里程</span><input name="mileage" type="number" value="${escapeHtml(item?.mileage ?? "")}" required /></label>
+      <div class="field">
+        <span>图片识别</span>
+        <div class="ocr-actions">
+          <button class="btn btn-secondary" type="button" id="fuelOcrCameraBtn">拍照识别</button>
+          <button class="btn btn-secondary" type="button" id="fuelOcrUploadBtn">选择图片</button>
+        </div>
+        <input id="fuelOcrInput" class="hidden" type="file" accept="image/*" />
+        <div class="inline-note">拍照图片会先自动压缩并校正方向，再识别升数、单价和总价，回填后仍可手动修改。</div>
+        <div id="fuelOcrStatus" class="inline-feedback hidden"></div>
+      </div>
       <label class="field"><span>升数</span><input name="liters" type="number" step="0.01" value="${escapeHtml(item?.liters ?? "")}" required /></label>
       <label class="field"><span>单价</span><input name="pricePerLiter" type="number" step="0.01" value="${escapeHtml(item?.pricePerLiter ?? "")}" required /></label>
       <label class="field"><span>总价</span><input name="totalCost" type="number" step="0.01" value="${escapeHtml(item?.totalCost ?? "")}" required /></label>
@@ -1125,9 +1199,58 @@ function openFuelModal(item = null) {
 
   mountModal(item ? "编辑补给任务" : "新增补给任务", content, () => {
     const form = document.getElementById("fuelForm");
+    const fileInput = document.getElementById("fuelOcrInput");
+    const statusEl = document.getElementById("fuelOcrStatus");
+    const cameraBtn = document.getElementById("fuelOcrCameraBtn");
+    const uploadBtn = document.getElementById("fuelOcrUploadBtn");
     bindDatePickerButtons(form);
     form.vehicleId.value = String(item?.vehicleId || ensureDefaultVehicle()?.id || state.vehicles[0]?.id || "");
     bindFuelStatusToggle(form, item?.isFullTank !== false);
+
+    const setOcrBusy = busy => {
+      cameraBtn.disabled = busy;
+      uploadBtn.disabled = busy;
+      cameraBtn.textContent = busy ? "识别中..." : "拍照识别";
+      uploadBtn.textContent = busy ? "识别中..." : "选择图片";
+    };
+
+    const triggerImagePick = useCamera => {
+      if (useCamera) {
+        fileInput.setAttribute("capture", "environment");
+      } else {
+        fileInput.removeAttribute("capture");
+      }
+      fileInput.click();
+    };
+
+    cameraBtn.onclick = () => triggerImagePick(true);
+    uploadBtn.onclick = () => triggerImagePick(false);
+    fileInput.onchange = async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      setOcrBusy(true);
+      renderFuelOcrMessage(statusEl, "正在识别图片，请稍候...");
+      try {
+        const imageBase64 = await prepareFuelOcrImage(file);
+        const result = await apiRequest("/api/fuel/ocr", {
+          method: "POST",
+          body: JSON.stringify({ imageBase64 })
+        });
+        applyFuelOcrResult(form, result);
+        const hasWarnings = Array.isArray(result?.warnings) && result.warnings.length > 0;
+        renderFuelOcrMessage(
+          statusEl,
+          hasWarnings ? result.warnings.join("；") : "识别完成，已回填升数、单价和总价",
+          hasWarnings ? "warn" : "success"
+        );
+      } catch (err) {
+        renderFuelOcrMessage(statusEl, err.message || "图片识别失败，请稍后重试", "warn");
+      } finally {
+        fileInput.value = "";
+        setOcrBusy(false);
+      }
+    };
+
     form.onsubmit = async event => {
       event.preventDefault();
       const payload = Object.fromEntries(new FormData(form).entries());
