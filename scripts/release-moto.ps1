@@ -19,9 +19,14 @@ function Invoke-Checked {
         [string]$WorkingDirectory = $RepositoryRoot
     )
 
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Command failed: $FilePath $($Arguments -join ' ')"
+    Push-Location -LiteralPath $WorkingDirectory
+    try {
+        & $FilePath @Arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Command failed: $FilePath $($Arguments -join ' ')"
+        }
+    } finally {
+        Pop-Location
     }
 }
 
@@ -29,11 +34,7 @@ function Should-ExcludeFromGit {
     param([string]$Path)
 
     $normalized = $Path -replace "\\", "/"
-    return $normalized -eq "backend/moto.db" `
-        -or $normalized -eq "moto.db" `
-        -or $normalized -eq "moto.db.bak" `
-        -or $normalized -like "*.db" `
-        -or $normalized -like "*.db.bak" `
+    return $normalized -match '\.(db|sqlite3?)([.-].*)?$' `
         -or $normalized -like ".idea/*" `
         -or $normalized -like "*.log"
 }
@@ -45,7 +46,13 @@ if ($branch -ne "main") {
     throw "Expected branch main, current branch is $branch"
 }
 
-$statusLines = & git status --porcelain
+$mountSuffix = ":/app/moto.db"
+if (-not $DbMount.EndsWith($mountSuffix) -or
+    -not (Test-Path -LiteralPath $DbMount.Substring(0, $DbMount.Length - $mountSuffix.Length) -PathType Leaf)) {
+    throw "Expected an existing database file mounted at /app/moto.db: $DbMount"
+}
+
+$statusLines = & git status --porcelain --untracked-files=all
 $pathsToStage = @()
 foreach ($line in $statusLines) {
     if ($line.Length -lt 4) {
@@ -64,6 +71,8 @@ foreach ($line in $statusLines) {
 
 if ($pathsToStage.Count -gt 0) {
     Invoke-Checked git (@("-C", $RepositoryRoot, "add") + $pathsToStage)
+    Invoke-Checked git @("diff", "--cached", "--quiet", "--diff-filter=ACMRT", "--",
+        ":(icase)*.db", ":(icase)*.db.*", ":(icase)*.db-*", ":(icase)*.sqlite*")
     if ([string]::IsNullOrWhiteSpace($CommitMessage)) {
         $CommitMessage = "Release moto app"
     }
@@ -75,15 +84,9 @@ if ($pathsToStage.Count -gt 0) {
 Invoke-Checked git @("-C", $RepositoryRoot, "push", "origin", "main")
 $shortHash = (& git -C $RepositoryRoot rev-parse --short HEAD).Trim()
 
-Invoke-Checked $Maven @("-q", "-DskipTests", "package") "$RepositoryRoot\backend"
-
-$buildDir = "D:\Docker\moto-build"
-New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
-Copy-Item "$RepositoryRoot\backend\target\moto-app-0.0.1-SNAPSHOT.jar" "$buildDir\moto-app-0.0.1-SNAPSHOT.jar" -Force
-Copy-Item "$RepositoryRoot\backend\src\main\resources\schema.sql" "$buildDir\schema.sql" -Force
-Copy-Item "$RepositoryRoot\backend\moto.db" "$buildDir\moto.db" -Force
-
-Invoke-Checked docker @("build", "-t", "$Image`:latest", "-t", "$Image`:$shortHash", $buildDir)
+$buildDir = Join-Path $RepositoryRoot "backend"
+Invoke-Checked $Maven @("-q", "-DskipTests", "clean", "package") $buildDir
+Invoke-Checked docker @("build", "-f", "Dockerfile.release", "-t", "$Image`:latest", "-t", "$Image`:$shortHash", ".") $buildDir
 Invoke-Checked docker @("push", "$Image`:latest")
 Invoke-Checked docker @("push", "$Image`:$shortHash")
 
